@@ -82,7 +82,7 @@ class WorkoutCsvRecord:
 		cls,
 		row: Mapping[str, Any],
 		*,
-		time_format: str = "%Y-%m-%d %H:%M:%S",
+		time_format: str = "%d %b %Y, %H:%M",
 	) -> "WorkoutCsvRecord":
 		"""Create a record from a CSV row mapping.
 

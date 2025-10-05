@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import List, Optional, Any, Dict
+from typing import List, Optional, Any, Dict, ClassVar
 import json
 
 __all__ = [
@@ -12,18 +12,38 @@ __all__ = [
 
 @dataclass(slots=True)
 class WorkoutSetDTO:
-	"""Represents an individual set within an exercise.
+	"""Represents an individual set within an exercise (API schema: PostWorkoutsRequestSet).
 
-	All optional numeric/aux fields default to None to serialize as JSON null.
+	Schema alignment adjustments:
+	* distance_meters: integer (was float internally) -> store as Optional[int]
+	* custom_metric: numeric -> Optional[float]
+	* rpe: constrained set of values -> validated if provided
+	* type: constrained enum -> validated
 	"""
 
-	type: str  # e.g. "normal", "warmup", etc.
+	ALLOWED_TYPES: ClassVar[List[str]] = ["warmup", "normal", "failure", "dropset"]
+	ALLOWED_RPE: ClassVar[List[float]] = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10]
+
+	type: str  # warmup | normal | failure | dropset
 	weight_kg: Optional[float] = None
 	reps: Optional[int] = None
-	distance_meters: Optional[float] = None
+	distance_meters: Optional[int] = None
 	duration_seconds: Optional[int] = None
-	custom_metric: Optional[Any] = None  # Could be a dict or scalar depending on API
+	custom_metric: Optional[float] = None
 	rpe: Optional[float] = None
+
+	def __post_init__(self) -> None:
+		# Normalize/validate type
+		self.type = self.type.lower()
+		if self.type not in self.ALLOWED_TYPES:
+			raise ValueError(f"Invalid set type '{self.type}'. Allowed: {self.ALLOWED_TYPES}")
+		# Validate rpe enumeration (allow None)
+		if self.rpe is not None:
+			if self.rpe not in self.ALLOWED_RPE:
+				raise ValueError(f"Invalid RPE '{self.rpe}'. Allowed: {self.ALLOWED_RPE}")
+		# Coerce distance_meters if passed as float accidentally
+		if isinstance(self.distance_meters, float) and self.distance_meters.is_integer():
+			self.distance_meters = int(self.distance_meters)
 
 	def to_dict(self) -> Dict[str, Any]:
 		# Maintain specific key order to match example
@@ -39,10 +59,10 @@ class WorkoutSetDTO:
 
 @dataclass(slots=True)
 class WorkoutExerciseDTO:
-	"""Represents an exercise entry with its performed sets."""
+	"""Represents an exercise entry with its performed sets (API: PostWorkoutsRequestExercise)."""
 
 	exercise_template_id: str
-	superset_id: Optional[str] = None
+	superset_id: Optional[int] = None  # schema: integer nullable
 	notes: Optional[str] = None
 	sets: List[WorkoutSetDTO] = field(default_factory=list)
 

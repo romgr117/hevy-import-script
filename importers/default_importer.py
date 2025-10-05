@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import List
 import csv
@@ -38,7 +39,7 @@ class WorkoutCsvImporter:
 		path: str | Path,
 		*,
 		encoding: str = "utf-8",
-		time_format: str = "%Y-%m-%d %H:%M:%S",
+		time_format: str = "%d %b %Y, %H:%M",  # Example: 9 Jul 2025, 05:00
 		strict_headers: bool = False,
 		skip_empty: bool = True,
 	) -> list[WorkoutCsvRecord]:
@@ -51,7 +52,7 @@ class WorkoutCsvImporter:
 		encoding: str
 			Text encoding for opening the file (default utf-8).
 		time_format: str
-			Datetime format for parsing `start_time` / `end_time` columns.
+			Datetime format for parsing `start_time` / `end_time` columns. Default "%d %b %Y, %H:%M" (e.g. "9 Jul 2025, 05:00").
 		strict_headers: bool
 			If True, raises a ValueError when the CSV headers differ from
 			`EXPECTED_WORKOUT_CSV_HEADERS` (order-insensitive). If False, proceeds
@@ -67,7 +68,8 @@ class WorkoutCsvImporter:
 		with p.open("r", encoding=encoding, newline="") as f:
 			reader = csv.DictReader(f)
 			if reader.fieldnames:
-				incoming = [h.strip() for h in reader.fieldnames]
+				# Strip whitespace & BOM (\ufeff) from header names.
+				incoming = [h.strip().lstrip("\ufeff") for h in reader.fieldnames]
 				missing = [h for h in EXPECTED_WORKOUT_CSV_HEADERS if h not in incoming]
 				if missing:
 					msg = (
@@ -77,9 +79,15 @@ class WorkoutCsvImporter:
 					if strict_headers:
 						raise ValueError(msg)
 					else:  # pragma: no cover
-						print("[WorkoutCsvImporter.load_csv] WARNING:", msg)
+						# Guard against console encoding errors from exotic chars.
+						try:
+							print("[WorkoutCsvImporter.load_csv] WARNING:", msg)
+						except UnicodeEncodeError:  # pragma: no cover - defensive
+							print("[WorkoutCsvImporter.load_csv] WARNING: header issue (Unicode in headers suppressed)")
 			for row in reader:
-				record = WorkoutCsvRecord.from_row(row, time_format=time_format)
+				# Sanitize potential BOM on first column key if file opened without utf-8-sig.
+				sanitized = { (k.lstrip("\ufeff") if isinstance(k, str) else k): v for k, v in row.items() }
+				record = WorkoutCsvRecord.from_row(sanitized, time_format=time_format)
 				if skip_empty and record.is_empty():
 					continue
 				records.append(record)
